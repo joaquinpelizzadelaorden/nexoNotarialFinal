@@ -1,8 +1,12 @@
 {
   "info": {
     "name": "Nexo Notarial API",
-    "description": "Colección de la API Nexo Notarial. Importá también Nexo-Notarial.local.postman_environment.json y seleccioná el entorno. Para Docker completo usá http://localhost:8080/api; para API ejecutada con npm run dev usá http://localhost:3000/api. Completá username y password en el entorno. Primero ejecutá Salud y luego Login; Postman guarda la cookie de sesión y el token CSRF.",
+    "description": "API Nexo Notarial. Importá el entorno local. Para Docker usá http://localhost:8080/api. Primero ejecutá Salud y luego Login; el login guarda JWT y CSRF. Definí captchaToken si usás reCAPTCHA real.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [{ "key": "token", "value": "{{jwt}}", "type": "string" }]
   },
   "variable": [
     {
@@ -13,6 +17,8 @@
       "key": "csrfToken",
       "value": ""
     },
+    { "key": "jwt", "value": "" },
+    { "key": "captchaToken", "value": "" },
     {
       "key": "legajoId",
       "value": ""
@@ -65,7 +71,7 @@
               "listen": "test",
               "script": {
                 "exec": [
-                  "if (pm.response.code === 200) pm.collectionVariables.set('csrfToken', pm.response.json().token);"
+                  "if (pm.response.code === 200) { const body = pm.response.json(); pm.collectionVariables.set('csrfToken', body.csrf || body.token); pm.collectionVariables.set('jwt', body.csrf ? body.token : ''); }"
                 ],
                 "type": "text/javascript"
               }
@@ -81,7 +87,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\"identifier\":\"{{username}}\",\"password\":\"{{password}}\"}"
+              "raw": "{\"identifier\":\"{{username}}\",\"password\":\"{{password}}\",\"captchaToken\":\"{{captchaToken}}\"}"
             },
             "url": "{{baseUrl}}/auth/login"
           }
@@ -121,7 +127,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\"email\":\"{{email}}\"}"
+              "raw": "{\"email\":\"{{email}}\",\"captchaToken\":\"{{captchaToken}}\"}"
             },
             "url": "{{baseUrl}}/auth/recuperacion"
           }
@@ -154,6 +160,32 @@
               }
             ],
             "url": "{{baseUrl}}/auth/logout"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Autenticación: registro y verificación",
+      "item": [
+        {
+          "name": "Registrar cuenta",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"username\":\"{{username}}\",\"email\":\"{{email}}\",\"password\":\"{{password}}\",\"captchaToken\":\"{{captchaToken}}\"}"
+            },
+            "url": "{{baseUrl}}/auth/register"
+          }
+        },
+        {
+          "name": "Verificar correo",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"token\":\"{{verificationToken}}\"}" },
+            "url": "{{baseUrl}}/auth/verificar"
           }
         }
       ]
