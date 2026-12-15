@@ -83,6 +83,10 @@ async function initialize(): Promise<void> {
       username: config.INITIAL_USERNAME,
       email: config.INITIAL_EMAIL.toLowerCase(),
       passwordHash: await bcrypt.hash(config.INITIAL_PASSWORD, 12),
+      role: 'admin',
+      verifiedAt: new Date(),
+      verificationHash: null,
+      verificationExpiresAt: null,
       recoveryHash: null,
       recoveryExpiresAt: null,
     });
