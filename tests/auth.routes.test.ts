@@ -74,7 +74,8 @@ describe('rutas de autenticación', () => {
       .post('/auth/login')
       .send({ identifier: 'TEST@EXAMPLE.COM', password: 'correct-password' });
     expect(response.status).toBe(200);
-    expect(response.body.token).toMatch(/^[a-f0-9]{64}$/);
+    expect(response.body.token).toMatch(/^[\w-]+\.[\w-]+\.[\w-]+$/);
+    expect(response.body.csrf).toMatch(/^[a-f0-9]{64}$/);
     expect(findOne).toHaveBeenLastCalledWith(
       expect.objectContaining({ where: expect.any(Object) }),
     );
