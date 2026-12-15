@@ -14,10 +14,13 @@ const schema = z.object({
   PORT: z.coerce.number().int().positive().default(3000),
   DATABASE_URL: z.string().min(1),
   SESSION_SECRET: z.string().min(32),
+  JWT_SECRET: z.string().min(32).optional(),
   INITIAL_USERNAME: z.string().min(3),
   INITIAL_EMAIL: z.string().email(),
   INITIAL_PASSWORD: z.string().min(12),
-  UPLOAD_DIR: z.string().default('uploads'),
+  UPLOAD_DIR: z
+    .string()
+    .default(process.env.NODE_ENV === 'production' ? '/var/data/nexo-notarial-uploads' : 'uploads'),
   MAX_FILE_SIZE_MB: z.coerce.number().positive().default(15),
   FRONTEND_ORIGIN: z.string().url().default('http://localhost:5173'),
   SMTP_HOST: z.string().optional().default(''),
@@ -26,9 +29,12 @@ const schema = z.object({
   SMTP_PASSWORD: z.string().optional().default(''),
   SMTP_FROM: z.string().optional().default(''),
   PUBLIC_APP_URL: z.string().url().default('http://localhost:5173'),
+  RECAPTCHA_SECRET_KEY: z.string().optional().default(''),
 });
 
-export const config = schema.parse(process.env);
+const parsed = schema.parse(process.env);
+export const config = { ...parsed, JWT_SECRET: parsed.JWT_SECRET ?? parsed.SESSION_SECRET };
 export const mailConfigured = Boolean(
   config.SMTP_HOST && config.SMTP_USER && config.SMTP_PASSWORD && config.SMTP_FROM,
 );
+
