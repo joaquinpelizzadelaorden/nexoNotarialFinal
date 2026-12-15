@@ -8,8 +8,29 @@ import { config, mailConfigured } from '../config';
 import { issueCsrf, requireAuth, requireCsrf } from '../middleware/security';
 import { httpError } from '../middleware/error-handler';
 import { z } from 'zod';
+import jwt from 'jsonwebtoken';
 
 export const authRouter = Router();
+
+async function validateCaptcha(token: unknown, remoteIp?: string) {
+  if (config.NODE_ENV === 'test') return;
+  if (!config.RECAPTCHA_SECRET_KEY && config.NODE_ENV === 'development') return;
+  if (!config.RECAPTCHA_SECRET_KEY) throw httpError(503, 'reCAPTCHA no está configurado.');
+  if (typeof token !== 'string' || !token)
+    throw httpError(400, 'Completá la validación reCAPTCHA.');
+  const response = await fetch('https://www.google.com/recaptcha/api/siteverify', {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      secret: config.RECAPTCHA_SECRET_KEY,
+      response: token,
+      ...(remoteIp ? { remoteip: remoteIp } : {}),
+    }),
+  });
+  const result = (await response.json()) as { success?: boolean };
+  if (!response.ok || !result.success) throw httpError(400, 'La validación reCAPTCHA falló.');
+}
+
 const loginSchema = z.object({
   identifier: z.string().trim().min(1).max(254),
   password: z.string().min(1).max(200),
@@ -17,6 +38,7 @@ const loginSchema = z.object({
 
 authRouter.post('/login', async (req, res, next) => {
   try {
+    await validateCaptcha(req.body?.captchaToken, req.ip);
     const { identifier, password } = loginSchema.parse(req.body);
     const user = await User.findOne({
       where: { [Op.or]: [{ username: identifier }, { email: identifier.toLowerCase() }] },
@@ -25,11 +47,23 @@ authRouter.post('/login', async (req, res, next) => {
       res.status(401).json({ error: 'Usuario o contraseña incorrectos.' });
       return;
     }
+    if (!user.verifiedAt && config.NODE_ENV !== 'test')
+      throw httpError(403, 'Verificá tu correo antes de iniciar sesión.');
     await new Promise<void>((resolve, reject) =>
       req.session.regenerate((error) => (error ? reject(error) : resolve())),
     );
     req.session.userId = user.id;
-    issueCsrf(req, res);
+    req.session.csrfToken ??= randomBytes(32).toString('hex');
+    const token = jwt.sign({ role: user.role }, config.JWT_SECRET, {
+      subject: user.id,
+      expiresIn: '8h',
+      issuer: 'nexo-notarial',
+    });
+    res.json({
+      token,
+      csrf: req.session.csrfToken,
+      user: { id: user.id, username: user.username, email: user.email, role: user.role },
+    });
   } catch (error) {
     next(error);
   }
@@ -37,11 +71,32 @@ authRouter.post('/login', async (req, res, next) => {
 
 authRouter.get('/me', requireAuth, async (req, res, next) => {
   try {
-    const user = await User.findByPk(req.session.userId!, {
-      attributes: ['id', 'username', 'email'],
+    const user = await User.findByPk(req.auth!.userId, {
+      attributes: ['id', 'username', 'email', 'role'],
     });
     if (!user) throw httpError(401, 'La sesión ya no es válida.');
     res.json({ user });
+  } catch (error) {
+    next(error);
+  }
+});
+
+authRouter.put('/profile', requireAuth, requireCsrf, async (req, res, next) => {
+  try {
+    const input = z
+      .object({ username: z.string().trim().min(3).max(80), email: z.string().email().max(254) })
+      .parse(req.body);
+    const user = await User.findByPk(req.auth!.userId);
+    if (!user) throw httpError(404, 'Usuario no encontrado.');
+    const email = input.email.toLowerCase();
+    if (
+      await User.findOne({
+        where: { [Op.or]: [{ username: input.username }, { email }], id: { [Op.ne]: user.id } },
+      })
+    )
+      throw httpError(409, 'El usuario o correo ya está en uso.');
+    await user.update({ username: input.username, email });
+    res.json({ username: user.username, email: user.email });
   } catch (error) {
     next(error);
   }
