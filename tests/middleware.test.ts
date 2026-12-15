@@ -6,7 +6,7 @@ import { ForeignKeyConstraintError, UniqueConstraintError, ValidationError } fro
 import { MulterError } from 'multer';
 import { ZodError, z } from 'zod';
 import { errorHandler, httpError } from '../src/middleware/error-handler';
-import { issueCsrf, requireAuth, requireCsrf } from '../src/middleware/security';
+import { issueCsrf, requireAuth, requireCsrf, requireRole } from '../src/middleware/security';
 
 function appWithError(error: unknown) {
   const app = express();
@@ -132,5 +132,27 @@ describe('middleware de sesión y CSRF', () => {
     const response = await agent.post('/protected').set('x-csrf-token', csrf.body.token);
     expect(response.status).toBe(200);
     expect(response.body.ok).toBe(true);
+  });
+});
+
+describe('autorización por rol', () => {
+  function roleApp(role: 'admin' | 'operador' | 'consulta') {
+    const app = express();
+    app.post(
+      '/',
+      (req, _res, next) => {
+        req.auth = { userId: 'user-test', role };
+        next();
+      },
+      requireRole('admin', 'operador'),
+      (_req, res) => res.json({ ok: true }),
+    );
+    return app;
+  }
+
+  it('permite a operadores modificar y rechaza al rol de consulta', async () => {
+    expect((await request(roleApp('operador')).post('/')).status).toBe(200);
+    const denied = await request(roleApp('consulta')).post('/');
+    expect(denied.status).toBe(403);
   });
 });

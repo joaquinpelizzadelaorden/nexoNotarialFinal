@@ -13,7 +13,7 @@ import { authRouter } from './routes/auth.routes';
 import { apiRouter } from './routes/api.routes';
 import { filesRouter } from './routes/files.routes';
 import { errorHandler } from './middleware/error-handler';
-import { requireAuth, requireCsrf } from './middleware/security';
+import { requireAuth, requireCsrf, requireRole } from './middleware/security';
 import { demoRouter } from './routes/demo.routes';
 import path from 'node:path';
 
@@ -61,6 +61,11 @@ for (const prefix of ['/api', '/api/v1']) {
   app.use(prefix, requireAuth, (req, res, next) =>
     ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && !req.path.startsWith('/auth/')
       ? requireCsrf(req, res, next)
+      : next(),
+  );
+  app.use(prefix, (req, res, next) =>
+    ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && !req.path.startsWith('/auth/')
+      ? requireRole('admin', 'operador')(req, res, next)
       : next(),
   );
   app.use(prefix, apiRouter);
