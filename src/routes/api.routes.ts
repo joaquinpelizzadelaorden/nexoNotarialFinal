@@ -302,6 +302,17 @@ apiRouter.post('/etiquetas', async (req, res, next) => {
     next(e);
   }
 });
+apiRouter.put('/etiquetas/:id', async (req, res, next) => {
+  try {
+    const row = await Tag.findByPk(req.params.id);
+    if (!row) throw httpError(404, 'Etiqueta no encontrada.');
+    const input = z.object({ nombre: z.string().trim().min(1).max(60) }).parse(req.body);
+    await row.update(input);
+    res.json(row);
+  } catch (error) {
+    next(error);
+  }
+});
 apiRouter.delete('/etiquetas/:id', async (req, res, next) => {
   try {
     const row = await Tag.findByPk(req.params.id);
