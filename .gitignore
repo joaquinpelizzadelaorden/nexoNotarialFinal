@@ -18,6 +18,7 @@ node_modules/
 dist/
 web-dist/
 coverage/
+.tmp/
 .vite/
 playwright-report/
 test-results/
