@@ -1,4 +1,5 @@
 import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { strToU8, zipSync } from 'fflate';
 import './styles/details.css';
 
 const sections = [
@@ -35,6 +36,8 @@ const api = async <T,>(path: string, init: RequestInit = {}): Promise<T> => {
   if (init.body && !(init.body instanceof FormData))
     headers.set('Content-Type', 'application/json');
   const token = sessionStorage.getItem('csrf');
+  const accessToken = sessionStorage.getItem('accessToken');
+  if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
   if (token && ['POST', 'PUT', 'DELETE', 'PATCH'].includes(init.method ?? 'GET'))
     headers.set('X-CSRF-Token', token);
   const response = await fetch(`/api${path}`, { ...init, headers, credentials: 'include' });
@@ -80,11 +83,164 @@ function exportReport(title: string, headers: string[], rows: string[][]) {
   report.opener = null;
 }
 
+function exportCsv(title: string, headers: string[], rows: string[][]) {
+  const cell = (raw: string) => {
+    const value = /^[=+@-]/.test(raw) ? `'${raw}` : raw;
+    return `"${value.replaceAll('"', '""')}"`;
+  };
+  const csv = '\uFEFF' + [headers, ...rows].map((row) => row.map(cell).join(';')).join('\r\n');
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = `${title.toLocaleLowerCase().replaceAll(/[^a-z0-9]+/g, '-')}.csv`;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+
+function exportXlsx(title: string, headers: string[], rows: string[][]) {
+  const escapeXml = (value: string) =>
+    value
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;')
+      .replaceAll('"', '&quot;')
+      .replaceAll("'", '&apos;');
+  const columnName = (value: number) => {
+    let name = '';
+    while (value > 0) {
+      const remainder = (value - 1) % 26;
+      name = String.fromCharCode(65 + remainder) + name;
+      value = Math.floor((value - 1) / 26);
+    }
+    return name;
+  };
+  const matrix = [headers, ...rows];
+  const sheetRows = matrix
+    .map(
+      (row, rowIndex) =>
+        `<row r="${rowIndex + 1}">${row.map((value, colIndex) => `<c r="${columnName(colIndex + 1)}${rowIndex + 1}" t="inlineStr"><is><t xml:space="preserve">${escapeXml(value)}</t></is></c>`).join('')}</row>`,
+    )
+    .join('');
+  const files = {
+    '[Content_Types].xml': strToU8(
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>',
+    ),
+    '_rels/.rels': strToU8(
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+    ),
+    'xl/workbook.xml': strToU8(
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Listado" sheetId="1" r:id="rId1"/></sheets></workbook>',
+    ),
+    'xl/_rels/workbook.xml.rels': strToU8(
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
+    ),
+    'xl/worksheets/sheet1.xml': strToU8(
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${sheetRows}</sheetData></worksheet>`,
+    ),
+  };
+  const data = zipSync(files);
+  const url = URL.createObjectURL(
+    new Blob(
+      [data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer],
+      { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' },
+    ),
+  );
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = `${title}.xlsx`;
+  anchor.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function useDebouncedValue<T>(value: T, delay = 300): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebounced(value), delay);
+    return () => window.clearTimeout(timer);
+  }, [value, delay]);
+  return debounced;
+}
+
+function ExportControls({
+  title,
+  headers,
+  rows,
+}: {
+  title: string;
+  headers: string[];
+  rows: string[][];
+}) {
+  return (
+    <div className="toolbar">
+      <button className="secondary" onClick={() => exportReport(title, headers, rows)}>
+        Exportar PDF
+      </button>
+      <button className="secondary" onClick={() => exportCsv(title, headers, rows)}>
+        Exportar CSV
+      </button>
+      <button
+        className="secondary"
+        onClick={() =>
+          exportXlsx(title.toLowerCase().replaceAll(/[^a-z0-9]+/g, '-'), headers, rows)
+        }
+      >
+        Exportar XLSX
+      </button>
+    </div>
+  );
+}
+
+declare global {
+  interface Window {
+    grecaptcha?: {
+      render: (
+        container: HTMLElement,
+        options: {
+          sitekey: string;
+          callback: (token: string) => void;
+          'expired-callback': () => void;
+        },
+      ) => number;
+    };
+  }
+}
+
+function Captcha({ onToken }: { onToken: (token: string) => void }) {
+  const [ready, setReady] = useState(false);
+  const siteKey = import.meta.env.VITE_RECAPTCHA_SITE_KEY as string | undefined;
+  useEffect(() => {
+    if (!siteKey) return;
+    const script = document.createElement('script');
+    script.src = 'https://www.google.com/recaptcha/api.js?render=explicit';
+    script.async = true;
+    script.onload = () => setReady(true);
+    document.head.appendChild(script);
+    return () => {
+      script.remove();
+    };
+  }, [siteKey]);
+  useEffect(() => {
+    const node = document.getElementById('recaptcha-widget');
+    if (!ready || !node || !siteKey || !window.grecaptcha) return;
+    node.replaceChildren();
+    window.grecaptcha.render(node, {
+      sitekey: siteKey,
+      callback: onToken,
+      'expired-callback': () => onToken(''),
+    });
+  }, [ready, siteKey, onToken]);
+  if (!siteKey)
+    return <p className="muted">reCAPTCHA requiere configurar VITE_RECAPTCHA_SITE_KEY.</p>;
+  return <div id="recaptcha-widget" aria-label="Validación reCAPTCHA" />;
+}
+
 function Login({ onLogin }: { onLogin: () => void }) {
   const [error, setError] = useState('');
   const [recovery, setRecovery] = useState(false);
   const [registering, setRegistering] = useState(false);
   const [sent, setSent] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState('');
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError('');
@@ -97,25 +253,27 @@ function Login({ onLogin }: { onLogin: () => void }) {
             username: data.get('username'),
             email: data.get('email'),
             password: data.get('password'),
+            captchaToken,
           }),
         });
         setSent(true);
-        setRegistering(false);
       } else if (recovery) {
         await api('/auth/recuperacion', {
           method: 'POST',
-          body: JSON.stringify({ email: data.get('email') }),
+          body: JSON.stringify({ email: data.get('email'), captchaToken }),
         });
         setSent(true);
       } else {
-        const result = await api<{ token: string }>('/auth/login', {
+        const result = await api<{ token: string; csrf?: string }>('/auth/login', {
           method: 'POST',
           body: JSON.stringify({
             identifier: data.get('identifier'),
             password: data.get('password'),
+            captchaToken,
           }),
         });
-        sessionStorage.setItem('csrf', result.token);
+        if (result.csrf) sessionStorage.setItem('accessToken', result.token);
+        sessionStorage.setItem('csrf', result.csrf ?? result.token);
         onLogin();
       }
     } catch (e) {
@@ -136,7 +294,7 @@ function Login({ onLogin }: { onLogin: () => void }) {
         </h1>
         <p className="muted">
           {registering
-            ? 'El registro se simula y solo dura durante esta demostración.'
+            ? 'Creá la cuenta y verificá el correo para habilitar el acceso.'
             : recovery
               ? 'Te enviaremos un enlace temporal si el correo está registrado.'
               : 'Ingresá para consultar documentos y legajos.'}
@@ -158,7 +316,7 @@ function Login({ onLogin }: { onLogin: () => void }) {
                 type="password"
                 autoComplete="new-password"
                 required
-                minLength={8}
+                minLength={12}
               />
             </label>
           </>
@@ -182,12 +340,13 @@ function Login({ onLogin }: { onLogin: () => void }) {
         {sent && (
           <p className="success" role="status">
             {registering
-              ? 'Cuenta de demostración creada.'
+              ? 'Te enviamos un enlace. Verificá tu correo para activar la cuenta.'
               : recovery
                 ? 'Si el correo está registrado, recibirás el enlace.'
                 : 'Registro completado. Ya podés iniciar sesión.'}
           </p>
         )}
+        <Captcha onToken={setCaptchaToken} />
         {error && (
           <p role="alert" className="error">
             {error}
@@ -242,8 +401,15 @@ export function App() {
   const [error, setError] = useState('');
   const loadSession = useCallback(async () => {
     try {
-      const session = await api<{ username: string; email: string }>('/auth/me');
-      setProfile({ name: session.username, email: session.email });
+      const response = await api<{
+        user?: { username: string; email: string; role?: string };
+        username?: string;
+        email?: string;
+      }>('/auth/me');
+      const current = response.user ?? response;
+      if (!current.username || !current.email)
+        throw new Error('La sesión no devolvió los datos del usuario.');
+      setProfile({ name: current.username, email: current.email });
       const csrf = await api<{ token: string }>('/auth/csrf');
       sessionStorage.setItem('csrf', csrf.token);
       setUser(true);
@@ -255,6 +421,7 @@ export function App() {
     void loadSession();
   }, [loadSession]);
   if (window.location.pathname === '/restablecer') return <ResetPassword />;
+  if (window.location.pathname === '/verificar') return <VerifyEmail />;
   if (!user)
     return (
       <Login
@@ -269,6 +436,7 @@ export function App() {
       await api('/auth/logout', { method: 'POST' });
     } finally {
       sessionStorage.removeItem('csrf');
+      sessionStorage.removeItem('accessToken');
       setUser(false);
     }
   }
@@ -389,6 +557,34 @@ export function App() {
         </Modal>
       )}
     </div>
+  );
+}
+
+function VerifyEmail() {
+  const [message, setMessage] = useState('Verificando el enlace…');
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const token = new URLSearchParams(window.location.search).get('token') ?? '';
+    void api<{ mensaje: string }>('/auth/verificar', {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    })
+      .then((result) => setMessage(result.mensaje))
+      .catch((problem: unknown) =>
+        setError(problem instanceof Error ? problem.message : 'No se pudo verificar el correo.'),
+      );
+  }, []);
+  return (
+    <main className="login-page">
+      <section className="login-card">
+        <p className="eyebrow">NEXO NOTARIAL</p>
+        <h1>Verificación de correo</h1>
+        <p role={error ? 'alert' : 'status'} className={error ? 'error' : 'success'}>
+          {error || message}
+        </p>
+        <a href="/">Volver al inicio de sesión</a>
+      </section>
+    </main>
   );
 }
 
