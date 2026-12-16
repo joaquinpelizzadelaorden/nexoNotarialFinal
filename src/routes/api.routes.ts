@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { Op, WhereOptions } from 'sequelize';
+import { Op, QueryTypes, WhereOptions } from 'sequelize';
 import { z } from 'zod';
 import {
   Attachment,
@@ -12,9 +12,12 @@ import {
   Person,
   Priority,
   Tag,
+  User,
 } from '../models';
 import { httpError } from '../middleware/error-handler';
 import { documentInputSchema, documentStates, isPossibleDuplicate } from '../domain/document';
+import { requireRole } from '../middleware/security';
+
 
 export const apiRouter = Router();
 
@@ -82,6 +85,17 @@ const personInput = z.object({
 
 apiRouter.get('/estados', (_req, res) => res.json(documentStates));
 
+apiRouter.put('/usuarios/:id/rol', requireRole('admin'), async (req, res, next) => {
+  try {
+    const { role } = z.object({ role: z.enum(['admin', 'operador', 'consulta']) }).parse(req.body);
+    const user = await User.findByPk(req.params.id);
+    if (!user) throw httpError(404, 'Usuario no encontrado.');
+    await user.update({ role });
+    res.json({ id: user.id, username: user.username, role: user.role });
+  } catch (error) {
+    next(error);
+  }
+});
 apiRouter.get('/legajos', async (req, res, next) => {
   try {
     const options = listOptions(req, ['numero']);
