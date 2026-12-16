@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { Op, WhereOptions } from 'sequelize';
+import { Op, QueryTypes, WhereOptions } from 'sequelize';
 import { z } from 'zod';
 import {
   Attachment,
@@ -12,9 +12,12 @@ import {
   Person,
   Priority,
   Tag,
+  User,
 } from '../models';
 import { httpError } from '../middleware/error-handler';
 import { documentInputSchema, documentStates, isPossibleDuplicate } from '../domain/document';
+import { requireRole } from '../middleware/security';
+
 
 export const apiRouter = Router();
 
@@ -81,6 +84,38 @@ const personInput = z.object({
 });
 
 apiRouter.get('/estados', (_req, res) => res.json(documentStates));
+
+
+apiRouter.put('/usuarios/:id/rol', requireRole('admin'), async (req, res, next) => {
+  try {
+    const { role } = z.object({ role: z.enum(['admin', 'operador', 'consulta']) }).parse(req.body);
+    const user = await User.findByPk(req.params.id);
+    if (!user) throw httpError(404, 'Usuario no encontrado.');
+    await user.update({ role });
+    res.json({ id: user.id, username: user.username, role: user.role });
+  } catch (error) {
+    next(error);
+  }
+});
+
+apiRouter.get('/estadisticas', async (_req, res, next) => {
+  try {
+    const { sequelize } = await import('../database/connection');
+    const monthly = await sequelize.query<{ mes: string; cantidad: string }>(
+      `SELECT to_char(date_trunc('month', fecha_incorporacion), 'YYYY-MM') AS mes, count(*)::text AS cantidad
+       FROM documentos WHERE fecha_incorporacion >= date_trunc('month', now()) - interval '5 months'
+       GROUP BY date_trunc('month', fecha_incorporacion) ORDER BY date_trunc('month', fecha_incorporacion)`,
+      { type: QueryTypes.SELECT },
+    );
+    const totals = await DocumentRecord.count();
+    res.json({
+      totalDocumentos: totals,
+      porMes: monthly.map((item) => ({ mes: item.mes, cantidad: Number(item.cantidad) })),
+    });
+  } catch (error) {
+    next(error);
+  }
+});
 
 apiRouter.get('/legajos', async (req, res, next) => {
   try {
@@ -265,6 +300,17 @@ apiRouter.post('/etiquetas', async (req, res, next) => {
     res.status(201).json(await Tag.create(input));
   } catch (e) {
     next(e);
+  }
+});
+apiRouter.put('/etiquetas/:id', async (req, res, next) => {
+  try {
+    const row = await Tag.findByPk(req.params.id);
+    if (!row) throw httpError(404, 'Etiqueta no encontrada.');
+    const input = z.object({ nombre: z.string().trim().min(1).max(60) }).parse(req.body);
+    await row.update(input);
+    res.json(row);
+  } catch (error) {
+    next(error);
   }
 });
 apiRouter.delete('/etiquetas/:id', async (req, res, next) => {
