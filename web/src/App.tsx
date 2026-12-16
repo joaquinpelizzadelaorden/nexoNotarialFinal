@@ -643,9 +643,16 @@ function ResetPassword() {
 
 function Home({ navigate }: { navigate: (section: Section) => void }) {
   const [docs, setDocs] = useState<DocumentRow[]>([]);
+  const [stats, setStats] = useState<{
+    totalDocumentos: number;
+    porMes: { mes: string; cantidad: number }[];
+  } | null>(null);
   useEffect(() => {
     void api<{ rows: DocumentRow[] }>('/documentos?page=1&pageSize=6')
       .then((r) => setDocs(r.rows))
+      .catch(() => undefined);
+    void api<typeof stats>('/estadisticas')
+      .then(setStats)
       .catch(() => undefined);
   }, []);
   return (
@@ -687,22 +694,40 @@ function Home({ navigate }: { navigate: (section: Section) => void }) {
       <div className="panel">
         <div className="panel-head">
           <div>
-            <h3>Documentos recientes</h3>
-            <p>Acceso rápido a tus últimos registros</p>
+            <h3>Documentos incorporados</h3>
+            <p>Últimos seis meses · {stats?.totalDocumentos ?? 0} en total</p>
           </div>
-          <button className="text-button" onClick={() => navigate('Documentos')}>
-            Ver todos →
-          </button>
         </div>
-        <DocumentTable rows={docs.slice(0, 5)} compact />
+        <div
+          className="stats-chart"
+          role="img"
+          aria-label="Cantidad mensual de documentos incorporados"
+        >
+          {(stats?.porMes ?? []).map((item) => {
+            const max = Math.max(1, ...(stats?.porMes.map((month) => month.cantidad) ?? []));
+            return (
+              <div className="stats-column" key={item.mes}>
+                <strong>{item.cantidad}</strong>
+                <div
+                  className="stats-bar"
+                  style={{ height: `${Math.max(6, (item.cantidad / max) * 120)}px` }}
+                />
+                <small>
+                  {new Date(`${item.mes}-01T00:00:00`).toLocaleDateString('es-AR', {
+                    month: 'short',
+                  })}
+                </small>
+              </div>
+            );
+          })}
+          {!stats?.porMes.length && <p className="muted">Todavía no hay datos para mostrar.</p>}
+        </div>
       </div>
-    </>
-  );
-}
 
 function Documents({ setError }: { setError: (value: string) => void }) {
   const [rows, setRows] = useState<DocumentRow[]>([]);
   const [query, setQuery] = useState('');
+const debouncedQuery = useDebouncedValue(query);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [legajos, setLegajos] = useState<Entity[]>([]);
@@ -725,7 +750,7 @@ function Documents({ setError }: { setError: (value: string) => void }) {
   const [selected, setSelected] = useState<DocumentRow | null>(null);
   const refresh = useCallback(() => {
     const params = new URLSearchParams({ page: String(page), pageSize: '20' });
-    if (query.trim()) params.set('q', query.trim());
+    if (debouncedQuery.trim()) params.set('q', debouncedQuery.trim());
     for (const [key, value] of Object.entries(filters)) if (value) params.set(key, value);
     return api<{ rows: DocumentRow[]; total: number }>(`/documentos?${params.toString()}`)
       .then((r) => {
@@ -733,7 +758,7 @@ function Documents({ setError }: { setError: (value: string) => void }) {
         setTotal(r.total);
       })
       .catch((e) => setError(String(e)));
-  }, [filters, page, query, setError]);
+  }, [filters, page, debouncedQuery, setError]);
   useEffect(() => {
     void refresh();
   }, [refresh]);
@@ -767,13 +792,41 @@ function Documents({ setError }: { setError: (value: string) => void }) {
       setError(String(e));
     }
   }
-  async function exportDocuments() {
+  async function exportDocuments(format: 'pdf' | 'csv' | 'xlsx' = 'pdf') {
     const all = await fetchAllPages<DocumentRow>((currentPage) => {
       const params = new URLSearchParams({ page: String(currentPage), pageSize: '100' });
       if (query.trim()) params.set('q', query.trim());
       for (const [key, value] of Object.entries(filters)) if (value) params.set(key, value);
       return `/documentos?${params.toString()}`;
     });
+    if (format === 'csv') {
+      exportCsv(
+        'reporte-documentos',
+        ['Titulo', 'Numero', 'Tipo', 'Estado', 'Legajo'],
+        all.map((row) => [
+          row.titulo,
+          row.numero ?? '',
+          row.tipo,
+          row.estado,
+          row.legajo?.numero ?? '',
+        ]),
+      );
+      return;
+    }
+    if (format === 'xlsx') {
+      exportXlsx(
+        'reporte-documentos',
+        ['Título', 'Número', 'Tipo', 'Estado', 'Legajo'],
+        all.map((row) => [
+          row.titulo,
+          row.numero ?? '',
+          row.tipo,
+          row.estado,
+          row.legajo?.numero ?? '',
+        ]),
+      );
+      return;
+    }
     exportReport(
       'Reporte de documentos',
       ['Título', 'Número', 'Tipo', 'Estado', 'Legajo'],
@@ -806,6 +859,18 @@ function Documents({ setError }: { setError: (value: string) => void }) {
           onClick={() => void exportDocuments().catch((problem) => setError(String(problem)))}
         >
           Exportar PDF
+        </button>
+        <button
+          className="secondary"
+          onClick={() => void exportDocuments('csv').catch((problem) => setError(String(problem)))}
+        >
+          Exportar CSV
+        </button>
+        <button
+          className="secondary"
+          onClick={() => void exportDocuments('xlsx').catch((problem) => setError(String(problem)))}
+        >
+          Exportar XLSX
         </button>
         <button className="primary" onClick={() => setCreating(true)}>
           ＋ Nuevo documento
@@ -1410,6 +1475,7 @@ function Legajos({ setError }: { setError: (value: string) => void }) {
   const [numero, setNumero] = useState('');
   const [loading, setLoading] = useState(false);
   const [query, setQuery] = useState('');
+  const debouncedQuery = useDebouncedValue(query);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [selected, setSelected] = useState<Entity | null>(null);
@@ -1417,14 +1483,14 @@ function Legajos({ setError }: { setError: (value: string) => void }) {
   const refresh = useCallback(
     () =>
       api<{ rows: Entity[]; total: number }>(
-        `/legajos?page=${page}&limit=10&q=${encodeURIComponent(query)}`,
+        `/legajos?page=${page}&limit=10&q=${encodeURIComponent(debouncedQuery)}`,
       )
         .then((result) => {
           setRows(result.rows);
           setTotal(result.total);
         })
         .catch((e) => setError(String(e))),
-    [page, query, setError],
+    [page, debouncedQuery, setError],
   );
   useEffect(() => {
     void refresh();
@@ -1456,10 +1522,32 @@ function Legajos({ setError }: { setError: (value: string) => void }) {
       setError(String(e));
     }
   }
-  async function exportLegajos() {
+  async function exportLegajos(format: 'pdf' | 'csv' | 'xlsx' = 'pdf') {
     const all = await fetchAllPages<Entity>(
       (currentPage) => `/legajos?page=${currentPage}&limit=100&q=${encodeURIComponent(query)}`,
     );
+    if (format === 'csv') {
+      exportCsv(
+        'reporte-legajos',
+        ['Numero', 'Documentos'],
+        all.map((row) => [
+          String(row.numero),
+          String(Array.isArray(row.documentos) ? row.documentos.length : 0),
+        ]),
+      );
+      return;
+    }
+    if (format === 'xlsx') {
+      exportXlsx(
+        'reporte-legajos',
+        ['Número', 'Documentos'],
+        all.map((row) => [
+          String(row.numero),
+          String(Array.isArray(row.documentos) ? row.documentos.length : 0),
+        ]),
+      );
+      return;
+    }
     exportReport(
       'Reporte de legajos',
       ['Número', 'Documentos'],
@@ -1505,6 +1593,18 @@ function Legajos({ setError }: { setError: (value: string) => void }) {
           onClick={() => void exportLegajos().catch((problem) => setError(String(problem)))}
         >
           Exportar PDF
+        </button>
+        <button
+          className="secondary"
+          onClick={() => void exportLegajos('csv').catch((problem) => setError(String(problem)))}
+        >
+          Exportar CSV
+        </button>
+        <button
+          className="secondary"
+          onClick={() => void exportLegajos('xlsx').catch((problem) => setError(String(problem)))}
+        >
+          Exportar XLSX
         </button>
       </div>
       <div className="card-list">
@@ -1615,6 +1715,7 @@ function People({ setError }: { setError: (value: string) => void }) {
   const [identificacion, setIdentificacion] = useState('');
   const [email, setEmail] = useState('');
   const [query, setQuery] = useState('');
+  const debouncedQuery = useDebouncedValue(query);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [selected, setSelected] = useState<Entity | null>(null);
@@ -1629,14 +1730,14 @@ function People({ setError }: { setError: (value: string) => void }) {
   const refresh = useCallback(
     () =>
       api<{ rows: Entity[]; total: number }>(
-        `/personas?page=${page}&limit=10&q=${encodeURIComponent(query)}`,
+        `/personas?page=${page}&limit=10&q=${encodeURIComponent(debouncedQuery)}`,
       )
         .then((result) => {
           setRows(result.rows);
           setTotal(result.total);
         })
         .catch((e) => setError(String(e))),
-    [page, query, setError],
+    [page, debouncedQuery, setError],
   );
   useEffect(() => {
     void refresh();
@@ -1669,10 +1770,36 @@ function People({ setError }: { setError: (value: string) => void }) {
       setError(String(x));
     }
   }
-  async function exportPeople() {
+  async function exportPeople(format: 'pdf' | 'csv' | 'xlsx' = 'pdf') {
     const all = await fetchAllPages<Entity>(
       (currentPage) => `/personas?page=${currentPage}&limit=100&q=${encodeURIComponent(query)}`,
     );
+    if (format === 'csv') {
+      exportCsv(
+        'reporte-personas',
+        ['Nombre', 'Identificacion', 'Email', 'Telefono'],
+        all.map((row) => [
+          String(row.nombre),
+          String(row.identificacion ?? ''),
+          String(row.email ?? ''),
+          String(row.telefono ?? ''),
+        ]),
+      );
+      return;
+    }
+    if (format === 'xlsx') {
+      exportXlsx(
+        'reporte-personas',
+        ['Nombre', 'Identificación', 'Email', 'Teléfono'],
+        all.map((row) => [
+          String(row.nombre),
+          String(row.identificacion ?? ''),
+          String(row.email ?? ''),
+          String(row.telefono ?? ''),
+        ]),
+      );
+      return;
+    }
     exportReport(
       'Reporte de personas',
       ['Nombre', 'Identificación', 'Email', 'Teléfono'],
@@ -1730,6 +1857,18 @@ function People({ setError }: { setError: (value: string) => void }) {
           onClick={() => void exportPeople().catch((problem) => setError(String(problem)))}
         >
           Exportar PDF
+        </button>
+        <button
+          className="secondary"
+          onClick={() => void exportPeople('csv').catch((problem) => setError(String(problem)))}
+        >
+          Exportar CSV
+        </button>
+        <button
+          className="secondary"
+          onClick={() => void exportPeople('xlsx').catch((problem) => setError(String(problem)))}
+        >
+          Exportar XLSX
         </button>
       </div>
       <div className="panel">
@@ -1902,6 +2041,15 @@ function Categories({ setError }: { setError: (value: string) => void }) {
           <p>Clasificá documentos con categorías y subcategorías.</p>
         </div>
       </div>
+<ExportControls
+        title="Reporte de categorías"
+        headers={['Nombre', 'Tipo', 'Categoría padre']}
+        rows={rows.map((row) => [
+          String(row.nombre),
+          row.parentId ? 'Subcategoría' : 'Principal',
+          String(rows.find((parent) => parent.id === row.parentId)?.nombre ?? ''),
+        ])}
+      />
       <form className="inline-form panel form-panel" onSubmit={add}>
         <input
           placeholder="Nombre de categoría"
@@ -2000,6 +2148,11 @@ function Priorities({ setError }: { setError: (value: string) => void }) {
           Guardar cambios
         </button>
       </div>
+      <ExportControls
+        title="Reporte de prioridades"
+        headers={['Nivel', 'Prioridad']}
+        rows={rows.map((row) => [String(row.orden), String(row.nombre)])}
+      />
       <div className="priority-list">
         {rows.map((row, index) => (
           <div className="priority-row" key={row.id}>
