@@ -31,6 +31,71 @@ async function validateCaptcha(token: unknown, remoteIp?: string) {
   if (!response.ok || !result.success) throw httpError(400, 'La validación reCAPTCHA falló.');
 }
 
+async function sendMail(to: string, subject: string, text: string) {
+  if (!mailConfigured) throw httpError(503, 'El correo no está configurado en el servidor.');
+  const transporter = nodemailer.createTransport({
+    host: config.SMTP_HOST,
+    port: config.SMTP_PORT,
+    secure: config.SMTP_PORT === 465,
+    auth: { user: config.SMTP_USER, pass: config.SMTP_PASSWORD },
+  });
+  await transporter.sendMail({ from: config.SMTP_FROM, to, subject, text });
+}
+
+authRouter.post('/register', async (req, res, next) => {
+  try {
+    await validateCaptcha(req.body?.captchaToken, req.ip);
+    const input = z
+      .object({
+        username: z.string().trim().min(3).max(80),
+        email: z.string().email().max(254),
+        password: z.string().min(12).max(200),
+      })
+      .parse(req.body);
+    if (!mailConfigured) throw httpError(503, 'El registro requiere correo saliente configurado.');
+    const email = input.email.toLowerCase();
+    if (await User.findOne({ where: { [Op.or]: [{ username: input.username }, { email }] } }))
+      throw httpError(409, 'El usuario o correo ya está registrado.');
+    const token = randomBytes(32).toString('hex');
+    await User.create({
+      username: input.username,
+      email,
+      passwordHash: await bcrypt.hash(input.password, 12),
+      role: 'consulta',
+      verifiedAt: null,
+      verificationHash: createHash('sha256').update(token).digest('hex'),
+      verificationExpiresAt: new Date(Date.now() + 86400000),
+      recoveryHash: null,
+      recoveryExpiresAt: null,
+    });
+    await sendMail(
+      email,
+      'Verificá tu cuenta de Nexo Notarial',
+      `Confirmá tu correo dentro de 24 horas: ${config.PUBLIC_APP_URL}/verificar?token=${encodeURIComponent(token)}`,
+    );
+    res.status(202).json({ mensaje: 'Te enviamos un enlace para verificar el correo.' });
+  } catch (error) {
+    next(error);
+  }
+});
+
+authRouter.post('/verificar', async (req, res, next) => {
+  try {
+    const { token } = z.object({ token: z.string().length(64) }).parse(req.body);
+    const digest = createHash('sha256').update(token).digest('hex');
+    const user = await User.findOne({
+      where: { verificationHash: digest, verificationExpiresAt: { [Op.gt]: new Date() } },
+    });
+    if (!user) throw httpError(400, 'El enlace venció o ya fue utilizado.');
+    user.verifiedAt = new Date();
+    user.verificationHash = null;
+    user.verificationExpiresAt = null;
+    await user.save();
+    res.json({ mensaje: 'Correo verificado. Ya podés iniciar sesión.' });
+  } catch (error) {
+    next(error);
+  }
+});
 const loginSchema = z.object({
   identifier: z.string().trim().min(1).max(254),
   password: z.string().min(1).max(200),
@@ -118,6 +183,7 @@ authRouter.post('/logout', requireAuth, requireCsrf, async (req, res, next) => {
 const recoveryRequestSchema = z.object({ email: z.string().email().max(254) });
 authRouter.post('/recuperacion', async (req, res, next) => {
   try {
+    await validateCaptcha(req.body?.captchaToken, req.ip);
     if (!mailConfigured)
       throw httpError(
         503,
