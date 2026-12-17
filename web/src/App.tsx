@@ -211,18 +211,39 @@ function Captcha({ onToken }: { onToken: (token: string) => void }) {
   const siteKey = import.meta.env.VITE_RECAPTCHA_SITE_KEY as string | undefined;
   useEffect(() => {
     if (!siteKey) return;
+    let cancelled = false;
+    const markReady = () => {
+      const api = window.grecaptcha as
+        | { ready?: (cb: () => void) => void; render?: unknown }
+        | undefined;
+      if (!api) return;
+      if (typeof api.ready === 'function') {
+        api.ready(() => {
+          if (!cancelled) setReady(true);
+        });
+      } else if (typeof api.render === 'function' && !cancelled) {
+        setReady(true);
+      }
+    };
+    if (window.grecaptcha) {
+      markReady();
+      return () => {
+        cancelled = true;
+      };
+    }
     const script = document.createElement('script');
     script.src = 'https://www.google.com/recaptcha/api.js?render=explicit';
     script.async = true;
-    script.onload = () => setReady(true);
+    script.onload = markReady;
     document.head.appendChild(script);
     return () => {
+      cancelled = true;
       script.remove();
     };
   }, [siteKey]);
   useEffect(() => {
     const node = document.getElementById('recaptcha-widget');
-    if (!ready || !node || !siteKey || !window.grecaptcha) return;
+    if (!ready || !node || !siteKey || typeof window.grecaptcha?.render !== 'function') return;
     node.replaceChildren();
     window.grecaptcha.render(node, {
       sitekey: siteKey,
@@ -505,7 +526,7 @@ export function App() {
           )}
         </section>
         <footer className="app-footer">
-          Nexo Notarial · Prototipo navegable · Los datos y operaciones de esta demo son simulados.
+          Nexo Notarial · Gestión documental para escribanías.
         </footer>
       </main>
       {profileOpen && (
@@ -723,11 +744,26 @@ function Home({ navigate }: { navigate: (section: Section) => void }) {
           {!stats?.porMes.length && <p className="muted">Todavía no hay datos para mostrar.</p>}
         </div>
       </div>
+      <div className="panel">
+        <div className="panel-head">
+          <div>
+            <h3>Documentos recientes</h3>
+            <p>Acceso rápido a tus últimos registros</p>
+          </div>
+          <button className="text-button" onClick={() => navigate('Documentos')}>
+            Ver todos →
+          </button>
+        </div>
+        <DocumentTable rows={docs.slice(0, 5)} compact />
+      </div>
+    </>
+  );
+}
 
 function Documents({ setError }: { setError: (value: string) => void }) {
   const [rows, setRows] = useState<DocumentRow[]>([]);
   const [query, setQuery] = useState('');
-const debouncedQuery = useDebouncedValue(query);
+  const debouncedQuery = useDebouncedValue(query);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [legajos, setLegajos] = useState<Entity[]>([]);
@@ -2041,7 +2077,7 @@ function Categories({ setError }: { setError: (value: string) => void }) {
           <p>Clasificá documentos con categorías y subcategorías.</p>
         </div>
       </div>
-<ExportControls
+      <ExportControls
         title="Reporte de categorías"
         headers={['Nombre', 'Tipo', 'Categoría padre']}
         rows={rows.map((row) => [
