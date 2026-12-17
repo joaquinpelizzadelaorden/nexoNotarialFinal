@@ -211,18 +211,39 @@ function Captcha({ onToken }: { onToken: (token: string) => void }) {
   const siteKey = import.meta.env.VITE_RECAPTCHA_SITE_KEY as string | undefined;
   useEffect(() => {
     if (!siteKey) return;
+    let cancelled = false;
+    const markReady = () => {
+      const api = window.grecaptcha as
+        | { ready?: (cb: () => void) => void; render?: unknown }
+        | undefined;
+      if (!api) return;
+      if (typeof api.ready === 'function') {
+        api.ready(() => {
+          if (!cancelled) setReady(true);
+        });
+      } else if (typeof api.render === 'function' && !cancelled) {
+        setReady(true);
+      }
+    };
+    if (window.grecaptcha) {
+      markReady();
+      return () => {
+        cancelled = true;
+      };
+    }
     const script = document.createElement('script');
     script.src = 'https://www.google.com/recaptcha/api.js?render=explicit';
     script.async = true;
-    script.onload = () => setReady(true);
+    script.onload = markReady;
     document.head.appendChild(script);
     return () => {
+      cancelled = true;
       script.remove();
     };
   }, [siteKey]);
   useEffect(() => {
     const node = document.getElementById('recaptcha-widget');
-    if (!ready || !node || !siteKey || !window.grecaptcha) return;
+    if (!ready || !node || !siteKey || typeof window.grecaptcha?.render !== 'function') return;
     node.replaceChildren();
     window.grecaptcha.render(node, {
       sitekey: siteKey,
