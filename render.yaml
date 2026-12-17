@@ -3,7 +3,7 @@ services:
     name: nexo-notarial-prototipo
     branch: main
     runtime: docker
-    plan: 0.5c-512mb
+    plan: free
     dockerfilePath: ./Dockerfile.api
     dockerContext: .
     healthCheckPath: /api/salud
@@ -31,7 +31,7 @@ services:
       - key: FRONTEND_ORIGIN
         value: https://nexo-notarial-frontend.onrender.com
       - key: UPLOAD_DIR
-        value: /var/data/nexo-notarial-uploads
+        value: /app/uploads
       - key: RECAPTCHA_SECRET_KEY
         sync: false
       - key: SMTP_HOST
@@ -46,10 +46,6 @@ services:
         sync: false
       - key: PUBLIC_APP_URL
         value: https://nexo-notarial-frontend.onrender.com
-    disk:
-      name: nexo-notarial-uploads
-      mountPath: /var/data/nexo-notarial-uploads
-      sizeGB: 1
   - type: web
     name: nexo-notarial-frontend
     branch: main
@@ -71,6 +67,5 @@ databases:
   - name: nexo-notarial-db
     databaseName: nexo_notarial
     user: nexo_notarial
-    plan: 0.1c-256mb
-    diskSizeGB: 1
+    plan: free
     postgresMajorVersion: '16'
