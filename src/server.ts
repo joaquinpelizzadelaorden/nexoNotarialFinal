@@ -13,14 +13,14 @@ import { authRouter } from './routes/auth.routes';
 import { apiRouter } from './routes/api.routes';
 import { filesRouter } from './routes/files.routes';
 import { errorHandler } from './middleware/error-handler';
-import { requireAuth, requireCsrf } from './middleware/security';
+import { requireAuth, requireCsrf, requireRole } from './middleware/security';
 import { demoRouter } from './routes/demo.routes';
 import path from 'node:path';
 
 const SequelizeStore = connectSessionSequelize(session.Store);
 const sessionStore = new SequelizeStore({
   db: sequelize,
-  expiration: 100 * 365 * 24 * 60 * 60 * 1000,
+  expiration: 8 * 60 * 60 * 1000,
   checkExpirationInterval: 0,
   tableName: 'sesiones',
 });
@@ -42,7 +42,7 @@ app.use(
       httpOnly: true,
       sameSite: 'strict',
       secure: config.NODE_ENV === 'production',
-      maxAge: 100 * 365 * 24 * 60 * 60 * 1000,
+      maxAge: 8 * 60 * 60 * 1000,
     },
   }),
 );
@@ -55,12 +55,22 @@ if (config.DEMO_MODE) {
 for (const prefix of ['/api', '/api/v1']) {
   app.use(
     `${prefix}/auth`,
-    rateLimit({ windowMs: 15 * 60 * 1000, limit: 15, standardHeaders: true, legacyHeaders: false }),
+    rateLimit({
+      windowMs: 15 * 60 * 1000,
+      limit: config.NODE_ENV === 'test' ? 100 : 15,
+      standardHeaders: true,
+      legacyHeaders: false,
+    }),
     authRouter,
   );
   app.use(prefix, requireAuth, (req, res, next) =>
     ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && !req.path.startsWith('/auth/')
       ? requireCsrf(req, res, next)
+      : next(),
+  );
+  app.use(prefix, (req, res, next) =>
+    ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && !req.path.startsWith('/auth/')
+      ? requireRole('admin', 'operador')(req, res, next)
       : next(),
   );
   app.use(prefix, apiRouter);
@@ -83,6 +93,10 @@ async function initialize(): Promise<void> {
       username: config.INITIAL_USERNAME,
       email: config.INITIAL_EMAIL.toLowerCase(),
       passwordHash: await bcrypt.hash(config.INITIAL_PASSWORD, 12),
+      role: 'admin',
+      verifiedAt: new Date(),
+      verificationHash: null,
+      verificationExpiresAt: null,
       recoveryHash: null,
       recoveryExpiresAt: null,
     });
