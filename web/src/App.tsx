@@ -505,7 +505,7 @@ export function App() {
           )}
         </section>
         <footer className="app-footer">
-          Nexo Notarial · Prototipo navegable · Los datos y operaciones de esta demo son simulados.
+          Nexo Notarial · Gestión documental para escribanías.
         </footer>
       </main>
       {profileOpen && (
@@ -723,11 +723,26 @@ function Home({ navigate }: { navigate: (section: Section) => void }) {
           {!stats?.porMes.length && <p className="muted">Todavía no hay datos para mostrar.</p>}
         </div>
       </div>
+      <div className="panel">
+        <div className="panel-head">
+          <div>
+            <h3>Documentos recientes</h3>
+            <p>Acceso rápido a tus últimos registros</p>
+          </div>
+          <button className="text-button" onClick={() => navigate('Documentos')}>
+            Ver todos →
+          </button>
+        </div>
+        <DocumentTable rows={docs.slice(0, 5)} compact />
+      </div>
+    </>
+  );
+}
 
 function Documents({ setError }: { setError: (value: string) => void }) {
   const [rows, setRows] = useState<DocumentRow[]>([]);
   const [query, setQuery] = useState('');
-const debouncedQuery = useDebouncedValue(query);
+  const debouncedQuery = useDebouncedValue(query);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [legajos, setLegajos] = useState<Entity[]>([]);
@@ -2041,7 +2056,7 @@ function Categories({ setError }: { setError: (value: string) => void }) {
           <p>Clasificá documentos con categorías y subcategorías.</p>
         </div>
       </div>
-<ExportControls
+      <ExportControls
         title="Reporte de categorías"
         headers={['Nombre', 'Tipo', 'Categoría padre']}
         rows={rows.map((row) => [
