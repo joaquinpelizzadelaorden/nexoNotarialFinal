@@ -261,10 +261,24 @@ function Login({ onLogin }: { onLogin: () => void }) {
   const [recovery, setRecovery] = useState(false);
   const [registering, setRegistering] = useState(false);
   const [sent, setSent] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [captchaToken, setCaptchaToken] = useState('');
+  function resetCaptcha() {
+    setCaptchaToken('');
+    const api = window.grecaptcha as { reset?: () => void } | undefined;
+    if (typeof api?.reset === 'function') {
+      try {
+        api.reset();
+      } catch {
+        // Ignora si el widget aún no está montado
+      }
+    }
+  }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submitting) return;
     setError('');
+    setSubmitting(true);
     const data = new FormData(event.currentTarget);
     try {
       if (registering) {
@@ -278,12 +292,14 @@ function Login({ onLogin }: { onLogin: () => void }) {
           }),
         });
         setSent(true);
+        resetCaptcha();
       } else if (recovery) {
         await api('/auth/recuperacion', {
           method: 'POST',
           body: JSON.stringify({ email: data.get('email'), captchaToken }),
         });
         setSent(true);
+        resetCaptcha();
       } else {
         const result = await api<{ token: string; csrf?: string }>('/auth/login', {
           method: 'POST',
@@ -299,6 +315,9 @@ function Login({ onLogin }: { onLogin: () => void }) {
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo iniciar sesión.');
+      resetCaptcha();
+    } finally {
+      setSubmitting(false);
     }
   }
   return (
@@ -373,12 +392,14 @@ function Login({ onLogin }: { onLogin: () => void }) {
             {error}
           </p>
         )}
-        <button className="primary full">
-          {registering
-            ? 'Crear cuenta de prueba'
-            : recovery
-              ? 'Solicitar enlace'
-              : 'Iniciar sesión'}
+        <button className="primary full" disabled={submitting}>
+          {submitting
+            ? 'Enviando...'
+            : registering
+              ? 'Crear cuenta de prueba'
+              : recovery
+                ? 'Solicitar enlace'
+                : 'Iniciar sesión'}
         </button>
         {!registering && (
           <button
