@@ -1403,6 +1403,26 @@ function QuickView({ row, close }: { row: DocumentRow; close: () => void }) {
       setError(String(e));
     }
   }
+  async function previewFile(fileId: string) {
+    try {
+      const headers = new Headers();
+      const accessToken = sessionStorage.getItem('accessToken');
+      if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
+      const response = await fetch(`/api/archivos/${fileId}/vista-previa`, {
+        headers,
+        credentials: 'include',
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.error ?? `Error ${response.status}`);
+      }
+      const blobUrl = URL.createObjectURL(await response.blob());
+      window.open(blobUrl, '_blank', 'noopener');
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'No se pudo abrir la vista previa.');
+    }
+  }
   return (
     <Modal title="Vista rápida" onClose={close}>
       <div className="quickview">
@@ -1461,12 +1481,7 @@ function QuickView({ row, close }: { row: DocumentRow; close: () => void }) {
           <div className="file-row" key={file.id}>
             <span>{file.originalName}</span>
             <div>
-              <button
-                className="text-button"
-                onClick={() =>
-                  window.open(`/api/archivos/${file.id}/vista-previa`, '_blank', 'noopener')
-                }
-              >
+              <button className="text-button" onClick={() => void previewFile(file.id)}>
                 Vista previa
               </button>
               <button className="text-button" onClick={() => setReplaceId(file.id)}>
