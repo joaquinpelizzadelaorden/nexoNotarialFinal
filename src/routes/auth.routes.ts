@@ -31,12 +31,58 @@ async function validateCaptcha(token: unknown, remoteIp?: string) {
   if (!response.ok || !result.success) throw httpError(400, 'La validación reCAPTCHA falló.');
 }
 
+function parseSender(raw: string): { name?: string; email: string } {
+  const match = raw.match(/^\s*"?([^"<]+?)"?\s*<([^>]+)>\s*$/);
+  if (match && match[1] && match[2]) return { name: match[1].trim(), email: match[2].trim() };
+  return { email: raw.trim() };
+}
+
 async function sendMail(to: string, subject: string, text: string) {
   if (!mailConfigured) throw httpError(503, 'El correo no está configurado en el servidor.');
+  const host = config.SMTP_HOST.toLowerCase();
+  if (host.includes('brevo')) {
+    const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: {
+        'api-key': config.SMTP_PASSWORD,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({
+        sender: parseSender(config.SMTP_FROM),
+        to: [{ email: to }],
+        subject,
+        textContent: text,
+      }),
+    });
+    if (!response.ok) {
+      const detail = await response.text().catch(() => '');
+      console.error('Error Brevo API:', response.status, detail);
+      throw httpError(502, 'No se pudo enviar el correo desde el proveedor.');
+    }
+    return;
+  }
+  if (host.includes('resend')) {
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${config.SMTP_PASSWORD}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ from: config.SMTP_FROM, to: [to], subject, text }),
+    });
+    if (!response.ok) {
+      const detail = await response.text().catch(() => '');
+      console.error('Error Resend API:', response.status, detail);
+      throw httpError(502, 'No se pudo enviar el correo desde el proveedor.');
+    }
+    return;
+  }
   const transporter = nodemailer.createTransport({
     host: config.SMTP_HOST,
     port: config.SMTP_PORT,
     secure: config.SMTP_PORT === 465,
+    connectionTimeout: 10000,
     auth: { user: config.SMTP_USER, pass: config.SMTP_PASSWORD },
   });
   await transporter.sendMail({ from: config.SMTP_FROM, to, subject, text });
