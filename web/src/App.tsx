@@ -1073,7 +1073,9 @@ function Documents({ setError }: { setError: (value: string) => void }) {
           }}
         />
       )}
-      {selected && <QuickView row={selected} close={() => setSelected(null)} />}
+      {selected && (
+        <QuickView row={selected} close={() => setSelected(null)} onUpdated={refresh} />
+      )}
     </>
   );
 }
@@ -1324,7 +1326,15 @@ function DocumentForm({
   );
 }
 
-function QuickView({ row, close }: { row: DocumentRow; close: () => void }) {
+function QuickView({
+  row,
+  close,
+  onUpdated,
+}: {
+  row: DocumentRow;
+  close: () => void;
+  onUpdated?: () => void | Promise<void>;
+}) {
   const [detail, setDetail] = useState(row);
   const [files, setFiles] = useState(row.archivos ?? []);
   const [error, setError] = useState('');
@@ -1364,7 +1374,8 @@ function QuickView({ row, close }: { row: DocumentRow; close: () => void }) {
         method: 'PUT',
         body: JSON.stringify({ estado: value }),
       });
-      setDetail({ ...detail, estado: value });
+      setDetail((prev) => ({ ...prev, estado: value }));
+      await onUpdated?.();
     } catch (e) {
       setError(String(e));
     }
@@ -1537,6 +1548,7 @@ function QuickView({ row, close }: { row: DocumentRow; close: () => void }) {
             await api(`/documentos/${row.id}`, { method: 'PUT', body: JSON.stringify(body) });
             setEditing(false);
             await refresh();
+            await onUpdated?.();
             return true;
           }}
         />
