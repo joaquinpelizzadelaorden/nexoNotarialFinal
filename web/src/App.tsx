@@ -1332,6 +1332,9 @@ function QuickView({ row, close }: { row: DocumentRow; close: () => void }) {
   const [editing, setEditing] = useState(false);
   const [legajos, setLegajos] = useState<Entity[]>([]);
   const [priorities, setPriorities] = useState<Entity[]>([]);
+  const [categories, setCategories] = useState<Entity[]>([]);
+  const [people, setPeople] = useState<Entity[]>([]);
+  const [tags, setTags] = useState<Entity[]>([]);
   const refresh = useCallback(async () => {
     const full = await api<DocumentRow>(`/documentos/${row.id}`);
     setDetail(full);
