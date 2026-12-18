@@ -242,19 +242,12 @@ authRouter.post('/recuperacion', async (req, res, next) => {
       user.recoveryHash = createHash('sha256').update(token).digest('hex');
       user.recoveryExpiresAt = new Date(Date.now() + 30 * 60 * 1000);
       await user.save();
-      const transporter = nodemailer.createTransport({
-        host: config.SMTP_HOST,
-        port: config.SMTP_PORT,
-        secure: config.SMTP_PORT === 465,
-        auth: { user: config.SMTP_USER, pass: config.SMTP_PASSWORD },
-      });
       const link = `${config.PUBLIC_APP_URL}/restablecer?token=${encodeURIComponent(token)}`;
-      await transporter.sendMail({
-        from: config.SMTP_FROM,
-        to: user.email,
-        subject: 'Recuperación de acceso a Nexo Notarial',
-        text: `Usá este enlace por 30 minutos: ${link}`,
-      });
+      await sendMail(
+        user.email,
+        'Recuperación de acceso a Nexo Notarial',
+        `Usá este enlace por 30 minutos: ${link}`,
+      );
     }
     res.json({ mensaje: 'Si el correo está registrado, recibirás un enlace de recuperación.' });
   } catch (error) {
