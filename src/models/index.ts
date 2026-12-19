@@ -9,6 +9,10 @@ export class User extends Model<
     username: string;
     email: string;
     passwordHash: string;
+    role: 'admin' | 'operador' | 'consulta';
+    verifiedAt: Date | null;
+    verificationHash: string | null;
+    verificationExpiresAt: Date | null;
     recoveryHash: string | null;
     recoveryExpiresAt: Date | null;
   },
@@ -17,6 +21,10 @@ export class User extends Model<
       username: string;
       email: string;
       passwordHash: string;
+      role: 'admin' | 'operador' | 'consulta';
+      verifiedAt: Date | null;
+      verificationHash: string | null;
+      verificationExpiresAt: Date | null;
       recoveryHash: string | null;
       recoveryExpiresAt: Date | null;
     }
@@ -26,6 +34,10 @@ export class User extends Model<
   declare username: string;
   declare email: string;
   declare passwordHash: string;
+  declare role: 'admin' | 'operador' | 'consulta';
+  declare verifiedAt: Date | null;
+  declare verificationHash: string | null;
+  declare verificationExpiresAt: Date | null;
   declare recoveryHash: string | null;
   declare recoveryExpiresAt: Date | null;
 }
@@ -35,6 +47,15 @@ User.init(
     username: { type: DataTypes.STRING(80), allowNull: false, unique: true },
     email: { type: DataTypes.STRING(254), allowNull: false, unique: true },
     passwordHash: { type: DataTypes.STRING(100), allowNull: false },
+    role: {
+      type: DataTypes.STRING(20),
+      allowNull: false,
+      defaultValue: 'consulta',
+      validate: { isIn: [['admin', 'operador', 'consulta']] },
+    },
+    verifiedAt: { type: DataTypes.DATE, field: 'verified_at' },
+    verificationHash: { type: DataTypes.STRING(64), field: 'verification_hash' },
+    verificationExpiresAt: { type: DataTypes.DATE, field: 'verification_expires_at' },
     recoveryHash: DataTypes.STRING(64),
     recoveryExpiresAt: DataTypes.DATE,
   },

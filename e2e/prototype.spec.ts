@@ -1,4 +1,6 @@
 import { expect, test } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { unzipSync } from 'fflate';
 
 async function signIn(page: import('@playwright/test').Page) {
   await page.goto('/');
@@ -83,7 +85,10 @@ test('busca, abre, crea, edita y elimina personas desde la interfaz', async ({ p
   await expect(editedCell).toBeVisible();
 
   page.once('dialog', (dialog) => dialog.accept());
-  await page.getByRole('button', { name: 'Eliminar persona' }).click();
+  await page
+    .getByRole('row', { name: new RegExp(`${createdName} editada`) })
+    .getByRole('button', { name: 'Eliminar persona' })
+    .click();
   await expect(editedCell).toHaveCount(0);
 });
 
@@ -120,4 +125,47 @@ test('pagina los resultados y filtra el listado por texto', async ({ page }) => 
   await expect(page.getByText('1–1 de 1 personas')).toBeVisible();
 
   await removeGeneratedPeople(page, ['Registro paginado ']);
+});
+
+
+test('crea, edita y elimina un legajo desde la interfaz', async ({ page }) => {
+  await signIn(page);
+  await page
+    .locator('aside nav')
+    .getByRole('button', { name: /Legajos/ })
+    .click();
+  const original = `Legajo E2E ${Date.now()}`;
+  const search = page.getByRole('textbox', { name: 'Buscar legajos' });
+  await page.getByRole('textbox', { name: 'Número de legajo' }).fill(original);
+  await page.getByRole('button', { name: /Crear legajo/ }).click();
+  await search.fill(original);
+  const card = page.getByText(`Legajo ${original}`, { exact: true });
+  await expect(card).toBeVisible();
+  await card.click();
+  const dialog = page.getByRole('dialog');
+  const edited = `${original} editado`;
+  await dialog.getByRole('textbox').fill(edited);
+  await dialog.getByRole('button', { name: 'Guardar cambios' }).click();
+  await search.fill(edited);
+  await expect(page.getByText(`Legajo ${edited}`, { exact: true })).toBeVisible();
+  page.once('dialog', (browserDialog) => browserDialog.accept());
+  await page.getByRole('button', { name: `Eliminar legajo ${edited}` }).click();
+  await expect(page.getByText(`Legajo ${edited}`, { exact: true })).toHaveCount(0);
+});
+
+test('exporta el listado filtrado de documentos en XLSX válido', async ({ page }) => {
+  await signIn(page);
+  await page.locator('aside nav').getByRole('button', { name: 'Documentos' }).click();
+  await page.getByPlaceholder(/Buscar por nombre/).fill('Poder general');
+  await expect(page.getByText(/Poder general/).first()).toBeVisible();
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Exportar XLSX' }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toMatch(/\.xlsx$/);
+  const filePath = await download.path();
+  expect(filePath).toBeTruthy();
+  const archive = unzipSync(await readFile(filePath!));
+  const sheet = new TextDecoder().decode(archive['xl/worksheets/sheet1.xml']);
+  expect(sheet).toContain('Título');
+  expect(sheet).toContain('Poder general');
 });

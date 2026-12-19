@@ -1,6 +1,7 @@
 services:
   - type: web
     name: nexo-notarial-prototipo
+    branch: main
     runtime: docker
     plan: free
     dockerfilePath: ./Dockerfile.api
@@ -10,28 +11,50 @@ services:
       - key: NODE_ENV
         value: production
       - key: DEMO_MODE
-        value: 'true'
+        value: 'false'
       - key: SERVE_FRONTEND
         value: 'false'
       - key: DATABASE_URL
-        value: postgres://demo:demo@localhost:5432/demo
+        fromDatabase:
+          name: nexo-notarial-db
+          property: connectionString
       - key: SESSION_SECRET
         generateValue: true
+      - key: JWT_SECRET
+        generateValue: true
       - key: INITIAL_USERNAME
-        value: escribano-demo
+        sync: false
       - key: INITIAL_EMAIL
-        value: demo@example.test
+        sync: false
       - key: INITIAL_PASSWORD
-        value: demo-password-not-used
+        sync: false
       - key: FRONTEND_ORIGIN
         value: https://nexo-notarial-frontend.onrender.com
       - key: UPLOAD_DIR
-        value: /tmp/nexo-uploads
+        value: /app/uploads
+      - key: RECAPTCHA_SECRET_KEY
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: '465'
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM
+        sync: false
+      - key: PUBLIC_APP_URL
+        value: https://nexo-notarial-frontend.onrender.com
   - type: web
     name: nexo-notarial-frontend
+    branch: main
     runtime: static
     buildCommand: npm ci && npm run build:web
     staticPublishPath: ./web-dist
+    envVars:
+      - key: VITE_RECAPTCHA_SITE_KEY
+        sync: false
     routes:
       - type: rewrite
         source: /api/*
@@ -39,3 +62,10 @@ services:
       - type: rewrite
         source: /*
         destination: /index.html
+
+databases:
+  - name: nexo-notarial-db
+    databaseName: nexo_notarial
+    user: nexo_notarial
+    plan: free
+    postgresMajorVersion: '16'

@@ -46,6 +46,10 @@
     {
       "key": "archivoId",
       "value": ""
+    },
+    {
+      "key": "userId",
+      "value": ""
     }
   ],
   "item": [
@@ -97,6 +101,27 @@
           "request": {
             "method": "GET",
             "url": "{{baseUrl}}/auth/me"
+          }
+        },
+        {
+          "name": "Actualizar perfil",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"username\":\"{{username}}\",\"email\":\"{{email}}\"}"
+            },
+            "url": "{{baseUrl}}/auth/profile"
           }
         },
         {
@@ -198,6 +223,13 @@
           "request": {
             "method": "GET",
             "url": "{{baseUrl}}/legajos"
+          }
+        },
+        {
+          "name": "Consultar legajo",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/legajos/{{legajoId}}"
           }
         },
         {
@@ -356,6 +388,13 @@
           }
         },
         {
+          "name": "Consultar persona",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/personas/{{personaId}}"
+          }
+        },
+        {
           "name": "Crear persona",
           "request": {
             "method": "POST",
@@ -444,6 +483,27 @@
           }
         },
         {
+          "name": "Actualizar categoría",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"nombre\":\"Escrituras públicas\",\"parentId\":null}"
+            },
+            "url": "{{baseUrl}}/categorias/{{categoriaId}}"
+          }
+        },
+        {
           "name": "Listar etiquetas",
           "request": {
             "method": "GET",
@@ -469,6 +529,27 @@
               "raw": "{\"nombre\":\"Urgente\"}"
             },
             "url": "{{baseUrl}}/etiquetas"
+          }
+        },
+        {
+          "name": "Actualizar etiqueta",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"nombre\":\"Prioritaria\"}"
+            },
+            "url": "{{baseUrl}}/etiquetas/{{etiquetaId}}"
           }
         },
         {
@@ -597,6 +678,39 @@
               }
             ],
             "url": "{{baseUrl}}/archivos/{{archivoId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Usuarios y estadísticas",
+      "item": [
+        {
+          "name": "Consultar estadísticas mensuales",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/estadisticas"
+          }
+        },
+        {
+          "name": "Cambiar rol de usuario",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"role\":\"operador\"}"
+            },
+            "url": "{{baseUrl}}/usuarios/{{userId}}/rol"
           }
         }
       ]
