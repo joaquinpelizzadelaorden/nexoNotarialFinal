@@ -1,14 +1,14 @@
 # Nexo Notarial
 
-Sistema de gestión documental para una escribanía, con API Express y PostgreSQL. La plantilla Render ahora define API, frontend y base de datos desde `main`; antes de usarla completá las variables privadas del dashboard. Consultá [la matriz de requisitos](docs/matriz-requisitos-entrega-final.md) para distinguir el trabajo del repositorio de las acciones que requieren cuentas externas.
+Sistema de gestión documental para una escribanía, con frontend React/Vite, API Express y base de datos PostgreSQL. La entrega final opera conectada al backend con persistencia real, autenticación JWT, control de acceso por roles, reCAPTCHA v2 y envío de correos transaccionales.
 
 ## Componentes
 
 - Frontend: React, TypeScript y Vite en `web/`.
 - Backend: Express, TypeScript, Sequelize y PostgreSQL en `src/`.
-- Migración inicial: `db/migrations/001_initial.sql`, ejecutada al iniciar la API persistente.
+- Migraciones SQL: `db/migrations/001_initial.sql` y `db/migrations/002_auth_roles.sql`, ejecutadas automáticamente al iniciar la API persistente.
 - Pruebas: Vitest en `tests/` y Playwright en `e2e/`.
-- Material de entrega: colección Postman y entorno local en `postman/`.
+- Material de entrega: colección Postman y entornos (local y Render) en `postman/`.
 
 ## Funciones listas en el código
 
@@ -29,7 +29,13 @@ Requisitos: Node.js 20.19 o superior, npm y Docker Desktop (para PostgreSQL).
 5. Iniciá API y frontend en terminales separadas: `npm run dev` y `npm run dev:web`.
 6. Abrí `http://localhost:5173`; la API escucha en `http://localhost:3000`.
 
-En desarrollo, reCAPTCHA se omite si no hay clave secreta; en producción la API lo exige. Para registro y recuperación configurá SMTP. El usuario inicial se crea como administrador verificado; definí una contraseña segura antes de iniciar. En Windows también está disponible `scripts/dev-up.ps1`.
+En desarrollo, reCAPTCHA se omite si no hay clave secreta; en producción la API lo exige. Para registro y recuperación configurá SMTP o API HTTPS de correo. El usuario inicial se crea como administrador verificado; definí una contraseña segura antes de iniciar. En Windows también está disponible `scripts/dev-up.ps1`.
+
+### Opción alternativa con Docker Compose (todo en contenedores)
+
+1. Copiá `sample.env` a `.env` con tus credenciales locales.
+2. Ejecutá `docker compose up -d --build`.
+3. Abrí `http://localhost:8080` (frontend + proxy `/api` hacia la API y PostgreSQL).
 
 ## Comandos
 
@@ -55,7 +61,12 @@ El grupo acordó integrar los aportes en `dev` y promoverlos a `main` tras revis
 
 `.env` está excluido de Git. Usá `sample.env` como referencia sin credenciales reales. El Blueprint configura `DEMO_MODE=false`, PostgreSQL administrado y despliegues desde `main` usando los planes gratuitos (`plan: free`) para API, frontend estático y PostgreSQL. Al usar el plan gratuito de Render no hay disco persistente disponible: `UPLOAD_DIR` apunta a `/app/uploads` dentro del contenedor (filesystem efímero: los adjuntos se pierden ante reinicios o redespliegues) y la base PostgreSQL gratuita tiene caducidad/límites del tier free. En Render ingresá `INITIAL_USERNAME`, `INITIAL_EMAIL`, `INITIAL_PASSWORD`, SMTP (`SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`), `RECAPTCHA_SECRET_KEY` y `VITE_RECAPTCHA_SITE_KEY`; confirmá que `FRONTEND_ORIGIN` y `PUBLIC_APP_URL` coincidan con el dominio que Render asigne. `JWT_SECRET` y `SESSION_SECRET` se generan en Render.
 
-Con Resend, la configuración SMTP es `smtp.resend.com`, puerto `465`, usuario `resend`, contraseña una API key de Resend y `SMTP_FROM` una dirección de un dominio verificado. Para Google, creá una clave reCAPTCHA v2 de casilla, agregá el dominio publicado a sus dominios permitidos y asigná la site key al frontend y la secret key solo a la API. [Guía SMTP de Resend](https://resend.com/docs/send-with-smtp) · [Guía de reCAPTCHA](https://developers.google.com/recaptcha/intro).
+Con **Brevo** (recomendado en el plan gratuito de Render, ya que bloquea los puertos SMTP salientes `25`/`465`/`587`), el backend envía por API HTTPS (`443`) usando `SMTP_HOST=api.brevo.com`, `SMTP_PORT=443`, `SMTP_USER` y `SMTP_FROM` con el remitente verificado, y `SMTP_PASSWORD` con una API key de Brevo. Con **Resend**, también soporta API HTTPS (`SMTP_HOST=api.resend.com`, `SMTP_PORT=443`) o SMTP en puerto `465` (`smtp.resend.com`, usuario `resend`). Para Google, creá una clave reCAPTCHA v2 de casilla, agregá el dominio publicado a sus dominios permitidos y asigná la site key al frontend y la secret key solo a la API. [Guía de Brevo](https://developers.brevo.com/docs/send-a-transactional-email) · [Guía SMTP de Resend](https://resend.com/docs/send-with-smtp) · [Guía de reCAPTCHA](https://developers.google.com/recaptcha/intro).
+
+Despliegue final en producción:
+
+- Frontend: `https://nexo-notarial-final-web.onrender.com`
+- Backend (API): `https://nexo-notarial-final-api.onrender.com`
 
 Las cuentas creadas reciben rol `consulta`. Un administrador puede asignar `admin`, `operador` o `consulta` mediante `PUT /api/usuarios/:id/rol` (JWT de admin y CSRF). Solo admin y operador pueden modificar registros.
 
